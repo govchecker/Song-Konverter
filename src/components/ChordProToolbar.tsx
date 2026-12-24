@@ -20,6 +20,9 @@ interface ChordProToolbarProps {
   onViewModeChange: (mode: 'code' | 'preview') => void;
   onInsertDirective: (text: string) => void;
   onTranspose: (semitones: number) => void;
+  /** Schreibweise beim Transponieren: true = ♭, false = ♯ */
+  preferFlats: boolean;
+  onPreferFlatsChange: (flats: boolean) => void;
   onCopy: () => void;
   isCopied: boolean;
   onDownload: (ext: string) => void;
@@ -42,6 +45,8 @@ export const ChordProToolbar: React.FC<ChordProToolbarProps> = ({
   onViewModeChange,
   onInsertDirective,
   onTranspose,
+  preferFlats,
+  onPreferFlatsChange,
   onCopy,
   isCopied,
   onDownload,
@@ -134,6 +139,22 @@ export const ChordProToolbar: React.FC<ChordProToolbarProps> = ({
           >
             +1
           </button>
+          <div className="flex gap-0.5 ml-1 p-0.5 rounded-md bg-navy-900">
+            {([[true, '♭', 'Mit ♭ transponieren'], [false, '♯', 'Mit ♯ transponieren']] as const).map(([flats, sign, hint]) => (
+              <button
+                key={sign}
+                type="button"
+                onClick={() => onPreferFlatsChange(flats)}
+                aria-pressed={preferFlats === flats}
+                className={`px-2 py-0.5 rounded-md font-bold transition cursor-pointer ${
+                  preferFlats === flats ? 'bg-accent text-white shadow-sm shadow-accent/35' : 'text-navy-300 hover:text-navy-100'
+                }`}
+                title={hint}
+              >
+                {sign}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Zoom Controls for Sheet View */}
@@ -207,6 +228,8 @@ export const ChordProToolbar: React.FC<ChordProToolbarProps> = ({
             >
               <option value="chordpro">.chordpro</option>
               <option value="cho">.cho</option>
+              <option value="chopro">.chopro</option>
+              <option value="crd">.crd</option>
               <option value="pro">.pro</option>
               <option value="txt">.txt</option>
             </select>

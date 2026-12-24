@@ -39,12 +39,13 @@ Eine moderne Webanwendung, die Songtexte mit Akkorden über den Textzeilen (wie 
   - Schnelltaste: <kbd>Strg</kbd> + <kbd>Enter</kbd> (Mac: <kbd>Cmd</kbd> + <kbd>Enter</kbd>).
   - Optionaler Schalter **„Live-Vorschau“** für sofortiges Konvertieren während des Schreibens.
 - **Zwei Ansichtsmodi im rechten Fenster:**
-  - **ChordPro Code:** Quelltext-Editor mit Zeilennummern und Schnelleinfüge-Leiste für Tags (`+ Verse`, `+ Chorus`, `+ Chorus rep.`, `+ Bridge`, `+ Solo`, `+ [Akkord]`, etc.).
+  - **ChordPro Code:** Quelltext-Editor mit Zeilenzähler und Schnelleinfüge-Leiste für Tags (`+ Verse`, `+ Chorus`, `+ Chorus rep.`, `+ Bridge`, `+ Solo`, `+ [Akkord]`, etc.).
   - **MobileSheets Vorschau:** Naturgetreue Tablet-Darstellung des Notenblatts:
     - Akkorde werden in gut lesbarer hellblauer Schrift exakt über den jeweiligen Textsilben angezeigt.
     - Intro-, Solo- und Outro-Akkorde werden als normale Akkorde mit passendem Abstand dargestellt (ohne störende Rahmen oder Buttons).
     - Abschnitte (Verse, Chorus, Bridge, Solo, Outro) werden farblich gekennzeichnet.
     - Zoom-Funktion (<kbd>A-</kbd> / <kbd>A+</kbd>) zur Anpassung der Schriftgröße für Live-Auftritte.
+    - Angaben wie `{composer: …}`, `{album: …}` oder `{year: …}` erscheinen als Textzeile im Kopf der Vorschau und des PDFs.
     - **PDF:** Der Button „PDF“ zeigt den Song als A4-PDF (weißer Hintergrund, schwarzer Text, Überschriften und Akkorde in Blau) in einem eigenen Fenster an. Dort kannst du ihn speichern oder drucken. Verfügbar in beiden Modi.
 - **Bearbeiten-Modus für bestehende ChordPro-Dateien:**
   - **Startbereich:** Ist noch nichts geladen, zeigt das Fenster ein Feld zum Hineinziehen einer Datei, den Button **„Datei öffnen…“** und **„Leer beginnen“** (z. B. um mit <kbd>Strg</kbd> + <kbd>V</kbd> etwas aus der Zwischenablage einzufügen).
@@ -53,13 +54,14 @@ Eine moderne Webanwendung, die Songtexte mit Akkorden über den Textzeilen (wie 
   - **Abschnitte einfassen:** Markierten Text mit `+ Verse`, `+ Chorus`, `+ Bridge`, `+ Solo / Part` oder `+ Tab` in Start- und End-Tag einfassen. Steht der Text schon in einem Abschnitt, wird dessen Tag durch das neue ersetzt (z. B. Verse ➔ Chorus). Ohne Markierung wird ein leerer Block eingefügt.
   - **Chorus wiederholen:** `{chorus}` (Button `+ Chorus rep.`) wiederholt in der Vorschau den zuletzt mit `{start_of_chorus}` / `{soc}` und `{end_of_chorus}` / `{eoc}` definierten Chorus. Mit `{chorus: Refrain 2}` lässt sich die Überschrift ändern.
   - **Cursor bleibt an der Stelle:** Nach dem Einfügen von Tags (z. B. `+ Tempo`) springt der Cursor nicht ans Dokumentende, sondern steht im neuen Tag.
-  - **MobileSheets Vorschau** ist standardmäßig eingeblendet und lässt sich mit dem Button „Vorschau“ aus- und einschalten. Sie zeigt Titel, Untertitel und Interpret.
+  - **MobileSheets Vorschau** ist standardmäßig eingeblendet und lässt sich mit dem Button „Vorschau“ aus- und einschalten. Sie zeigt Titel, Untertitel und Interpret. In schmalen Fenstern (unter 1024 px) steht sie unter dem Editor.
   - **Leisten bleiben stehen:** Beim Scrollen bleiben die Werkzeugleisten beider Fenster sichtbar. Nur der Text bzw. die Vorschau scrollt.
 - **Fenstergröße und -position** werden beim Schließen gespeichert und beim nächsten Start wiederhergestellt (unter Wayland ggf. nur die Größe).
 - **Transponieren (+/- Halbtöne):**
   - Alle Akkorde im Dokument können per Klick um `-1` oder `+1` Halbtöne höher oder tiefer gesetzt werden.
+  - Mit **♭ / ♯** wählst du die Schreibweise. Vorausgewählt ist sie nach Tonart bzw. vorhandenen Be-Akkorden.
 - **Export & Speichern:**
-  - Download als `.chordpro` (Standard für MobileSheets), `.cho`, `.pro` oder `.txt`.
+  - Download als `.chordpro` (Standard für MobileSheets), `.cho`, `.chopro`, `.crd`, `.pro` oder `.txt`.
   - Der Dateiname wird automatisch intelligent aus **Interpret – Titel** benannt (z. B. `Incubus - Drive.chordpro`).
   - Button **„Kopieren“** für schnelles Einfügen in andere Programme.
 
@@ -76,10 +78,12 @@ Kopiere deinen Songtext von Ultimate Guitar und füge ihn auf eine der folgenden
 - *Zum Ausprobieren:* Klicke auf **„Beispiel laden“** und wähle eine der Vorlagen.
 
 ### 2. Metadaten prüfen (Obere Leiste)
-Das Programm erkennt automatisch aus der ersten Zeile:
-- **Interpret** (z. B. *Incubus*)
-- **Titel** (z. B. *Drive*)
-- Sowie optional **Tonart (Key)** und **Capo** (z. B. *Capo: 2*).
+Das Programm liest die Angaben aus den Kopfzeilen des Songs:
+- **Interpret** und **Titel** aus `Interpret - Titel` (Strich mit Leerzeichen davor und danach, `Jay-Z` bleibt ganz) oder `Titel by Interpret` (kleines `by`, `Stand By Me` bleibt ganz).
+- **Tonart (Key)**, **Capo** (`Capo: 2` oder `Capo 2`) und **Tempo** (`Tempo: 92` oder `BPM: 92`).
+- Vorhandene ChordPro-Angaben wie `{title: …}` werden übernommen.
+- Folgt auf die erste Zeile direkt eine Akkordzeile, gilt sie als Liedtext und nicht als Titel.
+- Beim Laden oder Einfügen eines neuen Songs werden alle Felder neu gesetzt, nichts bleibt vom vorigen Song.
 - Falls die Quelle *„Titel - Interpret“* statt *„Interpret - Titel“* verwendet hat, klicke einfach auf das Pfeilsymbol (<kbd>⇄</kbd>), um beide Felder zu vertauschen.
 
 ### 3. In ChordPro umwandeln
@@ -88,7 +92,7 @@ Klicke unten im linken Fenster auf **„In ChordPro konvertieren“** (oder drü
 ### 4. Anpassen & Kontrollieren (Rechtes Fenster)
 - **Modus „ChordPro Code“:** Hier kannst du beliebige Textstellen direkt mit der Tastatur anpassen oder die Schnell-Einfügeknöpfe für Abschnitte (`{start_of_chorus}`, `{end_of_chorus}`) nutzen.
 - **Modus „MobileSheets Vorschau“:** Schalte oben auf diesen Tab um, um das Notenblatt genauso zu sehen, wie es später auf deinem Android-Tablet dargestellt wird.
-- **Transponieren:** Mit den Buttons `-1` und `+1` kannst du die Tonart des gesamten Songs anpassen.
+- **Transponieren:** Mit den Buttons `-1` und `+1` kannst du die Tonart des gesamten Songs anpassen, mit **♭ / ♯** wählst du die Schreibweise. Wörter in Klammern und Tabulaturen bleiben unverändert.
 
 ### 5. Datei speichern
 Klicke oben rechts auf **„Speichern“**. Dein Browser lädt die Datei z. B. als `Incubus - Drive.chordpro` herunter.
@@ -124,12 +128,14 @@ Aus Abschnitten in eckigen Klammern generiert der Konverter die passenden Mobile
 - `[Chorus]` / `[Refrain]` ➔ `{start_of_chorus: Chorus}` ... `{end_of_chorus}`
 - `[Bridge]` ➔ `{start_of_bridge: Bridge}` ... `{end_of_bridge}`
 - `[Intro]`, `[Pre-Chorus]`, `[Solo]`, `[Outro]` ➔ `{start_of_part: Intro}` ... `{end_of_part}`
+- Auch Überschriften wie `[Brücke]`, `[Verse 1: Intro]` oder `Verse 1:` (ohne Klammern) werden erkannt. Bei `[Chorus] x2` wird `x2` als Kommentar übernommen.
 
 ### Reine Akkordzeilen (z. B. Intro & Solo)
 Zeilen ohne Gesangstext (z. B. Akkordfolgen im Intro) werden kompakt und übersichtlich formatiert:
 ```text
 [Em][Em7][Cmaj7][A7]
 ```
+Wiederholungen wie `(x2)` oder `x4` und Beschriftungen wie `Intro:` bleiben dabei erhalten.
 In der MobileSheets-Vorschau werden diese als normale Textakkorde nebeneinander dargestellt.
 
 ### Tabulaturen ({start_of_tab} & {end_of_tab} bzw. {sot} & {eot})
@@ -157,11 +163,13 @@ Das Programm setzt **kein Limit** auf die Akkordvielfalt. Die Erkennung basiert 
 - **Septakkorde & Erweiterungen:** `7`, `maj7`, `min7`, `dom7`, `9`, `maj9`, `11`, `13`, `Δ7`
 - **Suspended & Added:** `sus2`, `sus4`, `7sus4`, `add9`, `add2`, `add4`, `add11`
 - **Power Chords:** `C5`, `E5`, `A5`, `F#5`
-- **Vermindert & Übermäßig:** `dim`, `dim7`, `aug`, `+`, `-`, `o`, `º`, `°`, `ø`, `ø7`
+- **Vermindert & Übermäßig:** `dim`, `dim7`, `aug`, `+`, `-`, `o7`, `º`, `°`, `ø`, `ø7`
 - **Alterierte Akkorde:** `7b5`, `7#5`, `7b9`, `7#9`, `7#11`, `7b13`, `m7b5` (auch in Klammern wie `C7(#9)`)
 - **Sextakkorde:** `6`, `m6`, `6/9`, `6add9`
 - **Slash-Akkorde (Bassnoten):** `D/F#`, `G/B`, `C/E`, `Am/G`, `F#m7/E`, `Bb/D`
 - **Spezielle Bezeichnungen:** `N.C.` (No Chord / Pause) – standardmäßig im ChordPro-Dokument eingebunden und optional per Checkbox ausblendbar.
+
+Damit Wörter nicht als Akkorde gelten: Klein geschriebene Grundtöne (`h`, `e`) zählen nur in Zeilen mit mindestens zwei Akkorden, und `o` steht nur vor einer Ziffer für „vermindert“ (`Co7`, nicht `Go`).
 
 ---
 
@@ -187,7 +195,7 @@ Das Programm setzt **kein Limit** auf die Akkordvielfalt. Die Erkennung basiert 
 
 | Tastenkürzel | Funktion |
 | :--- | :--- |
-| <kbd>Strg</kbd> + <kbd>Enter</kbd> | Konvertiert den Text im linken Fenster sofort in das rechte Fenster |
+| <kbd>Strg</kbd> + <kbd>Enter</kbd> | Konvertiert den Text im linken Fenster sofort in das rechte Fenster (nur im Konverter-Modus) |
 | <kbd>Strg</kbd> + <kbd>V</kbd> | Text in das aktive Feld einfügen |
 | <kbd>Strg</kbd> + <kbd>A</kbd> | Gesamten Text im Feld markieren |
 
@@ -198,7 +206,7 @@ Das Programm setzt **kein Limit** auf die Akkordvielfalt. Die Erkennung basiert 
 ## Anleitung: Programm starten
 
 ### Voraussetzungen
-- **Node.js** (Version 18 oder neuer)
+- **Node.js** (Version 20.19 oder neuer, bzw. ab 22.12)
 - Ein aktueller Webbrowser (Google Chrome, Firefox, Safari oder Edge)
 
 ### Installation & Start in 3 Schritten:
@@ -244,9 +252,7 @@ chmod +x Song-Konverter-<Version>-linux-x86_64.AppImage
 Die Datei kann beliebig kopiert oder weitergegeben werden. Für einen Eintrag im Anwendungsmenü die Datei z. B. mit [Gear Lever](https://flathub.org/apps/it.mijorus.gearlever) oder AppImageLauncher integrieren.
 
 ### Updates
-Fertige AppImages gibt es unter [Releases](https://github.com/govchecker/Song-Konverter-Desktop/releases). Jedes Release enthält die Datei `Song-Konverter-<Version>-linux-x86_64.AppImage`, und der Release-Tag lautet `v<Version>`.
-
-Da das Repository privat ist, können AppImage-Manager wie Shelly keine Updates erkennen: Sie fragen die GitHub-Releases ohne Anmeldung ab und erhalten bei privaten Repositories nur „Not Found“. Neue Versionen daher von Hand aus den Releases herunterladen.
+Fertige AppImages gibt es unter [Releases](https://github.com/govchecker/Song-Konverter/releases). Jedes Release enthält die Datei `Song-Konverter-<Version>-linux-x86_64.AppImage`, und der Release-Tag lautet `v<Version>`.
 
 Hinweise:
 - Benötigt auf manchen Systemen `fuse2` (Arch/CachyOS: `sudo pacman -S fuse2`). Alternativ: `./Song-Konverter-<Version>-linux-x86_64.AppImage --appimage-extract-and-run`.

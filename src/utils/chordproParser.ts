@@ -9,6 +9,16 @@ export interface ParsedLine {
   tabLines?: string[];
 }
 
+const EXTRA_LABELS: Record<string, string> = {
+  composer: 'Komponist',
+  lyricist: 'Text',
+  arranger: 'Arrangement',
+  album: 'Album',
+  year: 'Jahr',
+  duration: 'Dauer',
+  copyright: 'Copyright',
+};
+
 export interface ParsedSong {
   title: string;
   subtitle: string;
@@ -17,6 +27,8 @@ export interface ParsedSong {
   capo: string;
   tempo: string;
   time: string;
+  /** Weitere Kopfangaben wie Komponist oder Album, mit deutscher Bezeichnung */
+  extra: string[];
   lines: ParsedLine[];
 }
 
@@ -36,10 +48,12 @@ export function parseChordPro(chordProText: string): ParsedSong {
   let time = '';
 
   const parsed: ParsedLine[] = [];
+  const extra: string[] = [];
   let currentSection: { type: SectionType; name: string } | null = null;
   // Zuletzt vollständig definierter Chorus (start_of_chorus … end_of_chorus), für {chorus}
   let chorusStart: number | null = null;
   let lastChorus: ParsedLine[] | null = null;
+  let chorusDepth = 0;
 
   for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
     const line = lines[lineIdx];
@@ -51,7 +65,7 @@ export function parseChordPro(chordProText: string): ParsedSong {
     }
 
     // Directives
-    const directiveMatch = trimmed.match(/^\{([a-zA-Z0-9_]+)(?:\s*:\s*([^}]+))?\}$/);
+    const directiveMatch = trimmed.match(/^\{([a-zA-Z0-9_]+)(?:\s*:\s*((?:[^{}]|\{[^{}]*\})*))?\}$/);
     if (directiveMatch) {
       const tag = directiveMatch[1].toLowerCase();
       const val = (directiveMatch[2] || '').trim();
@@ -85,6 +99,11 @@ export function parseChordPro(chordProText: string): ParsedSong {
         continue;
       }
 
+      if (Object.hasOwn(EXTRA_LABELS, tag)) {
+        if (val) extra.push(`${EXTRA_LABELS[tag]}: ${val}`);
+        continue;
+      }
+
       // Sections
       if (tag === 'start_of_verse' || tag === 'sov') {
         currentSection = { type: 'verse', name: val || 'Verse' };
@@ -99,13 +118,14 @@ export function parseChordPro(chordProText: string): ParsedSong {
 
       if (tag === 'start_of_chorus' || tag === 'soc') {
         currentSection = { type: 'chorus', name: val || 'Chorus' };
-        chorusStart = parsed.length;
+        if (chorusDepth++ === 0) chorusStart = parsed.length;
         parsed.push({ type: 'section-start', sectionType: 'chorus', sectionName: currentSection.name });
         continue;
       }
       if (tag === 'end_of_chorus' || tag === 'eoc') {
         parsed.push({ type: 'section-end', sectionType: 'chorus' });
-        if (chorusStart !== null) {
+        if (chorusDepth > 0) chorusDepth--;
+        if (chorusDepth === 0 && chorusStart !== null) {
           lastChorus = parsed.slice(chorusStart);
           chorusStart = null;
         }
@@ -157,14 +177,15 @@ export function parseChordPro(chordProText: string): ParsedSong {
           if (/^\{(end_of_tab|eot)\}/i.test(nextTrim)) {
             break;
           }
-          if (/^\{[a-z_]+/i.test(nextTrim) && !/^\{(end_of_tab|eot)\}/i.test(nextTrim)) {
+          // Fehlt das Ende, beendet nur eine bekannte Direktive den Block
+          if (/^\{\s*(?:start_of_\w+|end_of_\w+|so[vcbpt]|eo[vcbpt]|title|artist|key|capo|tempo|time|comment|c|chorus)\s*[:}]/i.test(nextTrim)) {
             lineIdx--;
             break;
           }
           tabLines.push(nextRaw);
           lineIdx++;
         }
-        parsed.push({ type: 'tab', tabLines });
+        parsed.push({ type: 'tab', tabLines, sectionName: val });
         continue;
       }
       if (tag === 'end_of_tab' || tag === 'eot') {
@@ -182,7 +203,7 @@ export function parseChordPro(chordProText: string): ParsedSong {
     }
 
     // Lyrics with chords [Chord]
-    const tokenRegex = /\[([^\]]+)\]|([^\[]+)/g;
+    const tokenRegex = /\[([^\[\]]+)\]|(\[\]|\[|[^\[]+)/g;
     const tokens: Array<{ chord?: string; text: string }> = [];
     let match: RegExpExecArray | null;
     let pendingChord: string | undefined = undefined;
@@ -208,5 +229,5 @@ export function parseChordPro(chordProText: string): ParsedSong {
     parsed.push({ type: 'lyrics', tokens });
   }
 
-  return { title, subtitle, artist, key, capo, tempo, time, lines: parsed };
+  return { title, subtitle, artist, key, capo, tempo, time, extra, lines: parsed };
 }

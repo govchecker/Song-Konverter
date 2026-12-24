@@ -32,7 +32,7 @@ export const ROOT_PATTERN = '(?:[A-G][b#]?|[Hh][b#]?)';
 
 // Comprehensive chord regex matching all standard, extended, altered, slash, and power chords
 export const CHORD_REGEX =
-  /^(?:[A-G][b#]?|[Hh][b#]?)(?:m|min|maj|M|dom|dim|aug|sus[24]?|add[249]?|alt|no[0-9]?|omit[0-9]?|[0-9]{1,2}|b[0-9]{1,2}|#[0-9]{1,2}|\+|\-|\*|o|º|°|ø|Δ|\^|\([^)]*\)|6\/9|\/maj7|b|#)*(?:\/(?:[A-G][b#]?|[Hh][b#]?))?$/i;
+  /^(?:[A-G][b#]?|[Hh][b#]?)(?:m|min|maj|M|dom|dim|aug|sus[24]?|add[249]?|alt|no[0-9]?|omit[0-9]?|[0-9]{1,2}|b[0-9]{1,2}|#[0-9]{1,2}|\+|\-|\*|o(?=[0-9])|º|°|ø|Δ|\^|\([^)]*\)|6\/9|\/maj7)*(?:\/(?:[A-G][b#]?|[Hh][b#]?))?$/i;
 
 export const NC_REGEX = /^(N\.C\.|NC)$/i;
 
@@ -48,6 +48,11 @@ export function isTabLine(line: string): boolean {
 
   const hyphenCount = (trimmed.match(/-/g) || []).length;
   if (hyphenCount < 4) return false;
+
+  // Saitenangabe mit Taktstrich und überwiegend Strichen ist eine Tabulatur, auch mit Silben darin
+  if (/^[eEBGDAH][b#]?\s*\|/.test(trimmed) && hyphenCount / trimmed.replace(/\s/g, '').length >= 0.35) {
+    return true;
+  }
 
   // Ignore lines with common lyrics words (e.g. "-------Do do do do do (x4)")
   if (/\b(do|la|na|yeah|the|you|and|so|to|of|in|is|it|we|my|me)\b/i.test(trimmed)) {
@@ -87,6 +92,17 @@ export interface ChordToken {
   raw: string;
 }
 
+/** Umschließt die erste Klammer den ganzen Text? Gilt auch für "(C7(#9))", nicht für "(a)(b)". */
+function isWrappedInParens(s: string): boolean {
+  if (!s.startsWith('(') || !s.endsWith(')')) return false;
+  let depth = 0;
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === '(') depth++;
+    else if (s[i] === ')' && --depth === 0) return i === s.length - 1;
+  }
+  return false;
+}
+
 /**
  * Cleans a chord token from surrounding brackets/braces/punctuation while preserving inner chord syntax
  */
@@ -97,11 +113,8 @@ export function cleanChordToken(token: string): string {
   // Strip outer square brackets [Em] or braces {Em}
   if ((clean.startsWith('[') && clean.endsWith(']')) || (clean.startsWith('{') && clean.endsWith('}'))) {
     clean = clean.slice(1, -1).trim();
-  } else if (clean.startsWith('(') && clean.endsWith(')')) {
-    const inside = clean.slice(1, -1).trim();
-    if (inside && !inside.includes('(') && !inside.includes(')')) {
-      clean = inside;
-    }
+  } else if (isWrappedInParens(clean)) {
+    clean = clean.slice(1, -1).trim();
   }
   // Strip trailing separator punctuation if attached (e.g. "Em," or "G:"), but not for N.C.
   if (!NC_REGEX.test(clean)) {
@@ -120,6 +133,26 @@ export function isValidChord(token: string): boolean {
   return CHORD_REGEX.test(clean);
 }
 
+// Wiederholungshinweise wie (x2), x4, 2x
+const REPEAT_REGEX = /^\(?(?:x\d+|\d+x)\)?$/i;
+
+/** Trennt eine Beschriftung wie "Intro:" vom Zeilenanfang ab (Spalten bleiben erhalten). */
+function splitLabel(line: string): { label: string; rest: string } {
+  const m = line.match(/^(\s*)([A-Za-zÄÖÜäöüß][A-Za-zÄÖÜäöüß-]+(?:\s*\d+)?:)(?=\s)/);
+  // "Key: D" oder "Capo: 2" sind Kopfangaben, keine beschrifteten Akkordzeilen
+  if (!m || isValidChord(m[2]) || /^(title|artist|key|capo|tempo|bpm|time|signature|tonart):$/i.test(m[2])) {
+    return { label: '', rest: line };
+  }
+  return { label: m[2], rest: ' '.repeat(m[0].length) + line.slice(m[0].length) };
+}
+
+/** Ersetzt Tabulatorzeichen durch Leerzeichen bis zum nächsten Tabstopp (8). */
+function expandTabs(line: string): string {
+  let out = '';
+  for (const ch of line) out += ch === '\t' ? ' '.repeat(8 - (out.length % 8)) : ch;
+  return out;
+}
+
 /**
  * Determines if a line is a chord line
  */
@@ -133,10 +166,12 @@ export function isChordLine(line: string): boolean {
   // Tab lines are not chord lines
   if (isTabLine(trimmed)) return false;
 
-  const tokens = trimmed.split(/\s+/).filter(Boolean);
+  const tokens = splitLabel(trimmed).rest.split(/\s+/).filter(t => t && !REPEAT_REGEX.test(t));
   if (tokens.length === 0) return false;
 
   let chordCount = 0;
+  let lowerRoots = 0;
+  let validChords = 0;
   let wordCount = 0;
 
   for (const token of tokens) {
@@ -152,6 +187,8 @@ export function isChordLine(line: string): boolean {
 
     if (isValidChord(cleanToken)) {
       chordCount++;
+      validChords++;
+      if (/^[a-h]/.test(cleanToken)) lowerRoots++;
     } else if (/^[|/\\\-–—\.\:\(\)]+$/.test(token)) {
       // Bar lines or separators are allowed on chord lines
       chordCount++;
@@ -162,6 +199,9 @@ export function isChordLine(line: string): boolean {
 
   // If there are words and no chords, it's definitely not a chord line
   if (chordCount === 0) return false;
+
+  // Klein geschriebene Grundtöne gelten nur, wenn die Zeile mindestens zwei Akkorde hat
+  if (lowerRoots > 0 && validChords < 2) return false;
 
   // If single token is 'A' or 'I', only chord if line has chord spacing or uppercase
   if (tokens.length === 1) {
@@ -204,48 +244,70 @@ export function extractChordsFromLine(line: string, ignoreNC = false): ChordToke
  * Weaves chord line into lyrics line using exact column alignment
  */
 export function weaveChordsIntoLyrics(chordLine: string, lyricsLine: string, ignoreNC = false): string {
-  const chords = extractChordsFromLine(chordLine, ignoreNC);
-  if (chords.length === 0) return lyricsLine;
+  const { label, rest } = splitLabel(expandTabs(chordLine));
+  const lyrics = expandTabs(lyricsLine);
+  const chords = extractChordsFromLine(rest, ignoreNC);
+  const hints = rest.split(/\s+/).filter(t => REPEAT_REGEX.test(t));
 
   let result = '';
   let lastCol = 0;
 
-  for (const item of chords) {
-    const { chord, col } = item;
-
-    if (col < lyricsLine.length) {
+  for (const { chord, col } of chords) {
+    if (col < lyrics.length) {
       // Append lyrics up to this column
-      result += lyricsLine.slice(lastCol, col);
-      result += `[${chord}]`;
+      result += lyrics.slice(lastCol, col);
       lastCol = col;
-    } else {
+    } else if (lastCol < lyrics.length) {
       // Column is beyond current lyrics length
-      if (lastCol < lyricsLine.length) {
-        result += lyricsLine.slice(lastCol);
-        lastCol = lyricsLine.length;
-      }
-      result += `[${chord}]`;
+      result += lyrics.slice(lastCol);
+      lastCol = lyrics.length;
     }
+    result += `[${chord}]`;
   }
 
-  // Append remaining lyrics
-  if (lastCol < lyricsLine.length) {
-    result += lyricsLine.slice(lastCol);
-  }
-
-  return result;
+  result += lyrics.slice(lastCol);
+  return [label, result, ...hints].filter(Boolean).join(' ');
 }
 
 /**
  * Formats a standalone chord line (when there are no lyrics below)
  */
 export function formatStandaloneChordLine(line: string, spacing: 'compact' | 'spaced' = 'compact', ignoreNC = false): string {
-  const chords = extractChordsFromLine(line, ignoreNC);
-  if (chords.length === 0) return '';
-  if (spacing === 'compact') {
-    return chords.map(c => `[${c.chord}]`).join('');
+  const { label, rest } = splitLabel(line);
+  const parts: string[] = label ? [label] : [];
+  let group: string[] = [];
+  const flush = () => {
+    if (group.length) parts.push(group.join(spacing === 'compact' ? '' : ' '));
+    group = [];
+  };
+  for (const token of rest.split(/\s+/).filter(Boolean)) {
+    if (REPEAT_REGEX.test(token)) {
+      flush();
+      parts.push(token);
+    } else {
+      group.push(...extractChordsFromLine(token, ignoreNC).map(c => `[${c.chord}]`));
+    }
   }
-  return chords.map(c => `[${c.chord}]`).join(' ');
+  flush();
+  return parts.join(' ');
+}
+
+/**
+ * Erkennt Abschnittsüberschriften: "[Verse 1: Intro]", "[Chorus] x2" oder "Verse 1:".
+ */
+export function parseSectionHeader(line: string): { name: string; hint: string } | null {
+  const trimmed = line.trim();
+  const bracket = trimmed.match(/^\[([^\[\]{}]+)\]\s*(\(?\s*(?:x\s*\d+|\d+\s*x)\s*\)?)?$/i);
+  if (bracket) {
+    const name = bracket[1].trim();
+    // "[Am]" allein auf der Zeile ist ein Akkord, keine Überschrift
+    if (!name || isValidChord(name)) return null;
+    return { name, hint: (bracket[2] || '').replace(/[()]/g, '').trim() };
+  }
+  const plain = trimmed.match(
+    /^((?:verse|chorus|refrain|bridge|intro|outro|solo|pre-?chorus|interlude|instrumental|strophe|brücke)(?:\s*\d+)?)\s*:$/i
+  );
+  return plain ? { name: plain[1], hint: '' } : null;
 }
 
 export interface SectionDirective {
@@ -260,7 +322,7 @@ export interface SectionDirective {
  */
 export function getSectionDirective(sectionRaw: string, style: ConverterOptions['sectionDirectiveStyle']): SectionDirective {
   const name = sectionRaw.trim();
-  const lower = name.toLowerCase();
+  const lower = name.toLowerCase().split(':')[0].trim();
 
   let type: 'verse' | 'chorus' | 'bridge' | 'part' | 'tab' = 'part';
   if (/^verse(\s*\d+)?$/i.test(lower)) {
@@ -326,6 +388,9 @@ export interface SongMetadata {
   time?: string;
 }
 
+const META_REGEX = /^(Title|Artist|Key|Capo|Tempo|BPM|Time(?:\s*Signature)?)\s*[:=]\s*(.+)$/i;
+const CAPO_REGEX = /^capo(?:\s+on)?\s+(\d{1,2})(?:st|nd|rd|th)?(?:\s+fret)?$/i;
+
 /**
  * Extracts metadata (Title, Artist, Capo, Key, etc.) from raw text
  */
@@ -348,22 +413,39 @@ export function parseMetadata(text: string, titleArtistOrder: 'artist-title' | '
     }
 
     if (!trimmed) {
-      // Empty line after title or meta
+      // Empty line after title or meta (außer es folgt noch eine Kopfzeile wie "Capo 2")
       if (metadata.title || metadata.artist) {
-        headerFinished = true;
+        const next = lines.slice(i + 1).find(l => l.trim())?.trim() ?? '';
+        if (!CAPO_REGEX.test(next) && !META_REGEX.test(next)) headerFinished = true;
       }
       continue;
     }
 
+    // Vorhandene ChordPro-Direktiven übernehmen statt sie zu verschachteln
+    const directive = trimmed.match(/^\{\s*(title|t|artist|a|key|k|capo|tempo|time)\s*:\s*(.*?)\s*\}$/i);
+    if (directive) {
+      const names: Record<string, keyof SongMetadata> = { t: 'title', a: 'artist', k: 'key' };
+      const tag = directive[1].toLowerCase();
+      metadata[names[tag] ?? (tag as keyof SongMetadata)] = directive[2];
+      continue;
+    }
+
     // Check if line is a section header, chords, or tab line -> header is finished
-    if (/^\[.+\]$/.test(trimmed) || isChordLine(line) || isTabLine(line)) {
+    if (parseSectionHeader(trimmed) || isChordLine(line) || isTabLine(line)) {
       headerFinished = true;
       remainingLines.push(line);
       continue;
     }
 
+    // "Capo 2", "Capo on 2nd fret"
+    const capoMatch = trimmed.match(CAPO_REGEX);
+    if (capoMatch) {
+      metadata.capo = capoMatch[1];
+      continue;
+    }
+
     // Check explicit metadata keys
-    const metaMatch = trimmed.match(/^(Title|Artist|Key|Capo|Tempo|BPM|Time(?:\s*Signature)?)\s*[:=]\s*(.+)$/i);
+    const metaMatch = trimmed.match(META_REGEX);
     if (metaMatch) {
       const key = metaMatch[1].toLowerCase();
       const val = metaMatch[2].trim();
@@ -376,9 +458,9 @@ export function parseMetadata(text: string, titleArtistOrder: 'artist-title' | '
       continue;
     }
 
-    // Check line 1: "Artist - Title" or "Title - Artist" (e.g. "Incubus - Drive")
-    if (!metadata.title && !metadata.artist && (trimmed.includes(' - ') || trimmed.includes(' – ') || trimmed.includes(' — '))) {
-      const parts = trimmed.split(/\s*[-–—]\s*/);
+    // Check line 1: "Artist - Title" or "Title - Artist" (nur Striche mit Leerzeichen trennen)
+    if (!metadata.title && !metadata.artist) {
+      const parts = trimmed.split(/\s+[-–—]\s+/);
       if (parts.length >= 2) {
         const cleanP0 = parts[0].replace(/\(chords.*?\)/i, '').trim();
         const cleanP1 = parts[1].replace(/\(chords.*?\)/i, '').trim();
@@ -394,18 +476,25 @@ export function parseMetadata(text: string, titleArtistOrder: 'artist-title' | '
       }
     }
 
-    // Check "by" (e.g. "Drive by Incubus")
-    if (!metadata.title && !metadata.artist && /\s+by\s+/i.test(trimmed)) {
-      const parts = trimmed.split(/\s+by\s+/i);
-      metadata.title = parts[0].trim();
-      metadata.artist = parts[1].trim();
-      continue;
+    // "Drive by Incubus": nur kleines "by" mit Großbuchstaben danach ("Stand By Me" bleibt ganz)
+    if (!metadata.title && !metadata.artist) {
+      const by = trimmed.match(/^(.+?)\s+by\s+(\p{Lu}.*)$/u);
+      if (by) {
+        metadata.title = by[1].trim();
+        metadata.artist = by[2].trim();
+        continue;
+      }
     }
 
-    // If it's the very first non-empty line and looks like a single song title
-    if (!metadata.title && remainingLines.length === 0 && !isChordLine(line) && !isTabLine(line) && !trimmed.startsWith('[')) {
-      metadata.title = trimmed;
-      continue;
+    // If it's the very first non-empty line and looks like a single song title.
+    // Folgt direkt eine Akkordzeile, ist es eher Liedtext.
+    if (!metadata.title && remainingLines.length === 0 && !trimmed.startsWith('[') && !trimmed.startsWith('{')) {
+      if (isChordLine(lines[i + 1] ?? '')) {
+        headerFinished = true;
+      } else {
+        metadata.title = trimmed;
+        continue;
+      }
     }
 
     remainingLines.push(line);
@@ -458,8 +547,8 @@ export function convertToChordPro(input: string, options: Partial<ConverterOptio
     const trimmed = line.trim();
 
     // Check for section header like [Verse], [Chorus], [Intro], etc.
-    const sectionMatch = trimmed.match(/^\[([a-zA-Z0-9_\s\-\(\)\/\.\'\&]+)\]$/);
-    if (sectionMatch) {
+    const header = parseSectionHeader(trimmed);
+    if (header) {
       // Close previous active section if open
       if (activeSection && activeSection.end) {
         outputLines.push(activeSection.end);
@@ -467,9 +556,9 @@ export function convertToChordPro(input: string, options: Partial<ConverterOptio
         activeSection = null;
       }
 
-      const sectionName = sectionMatch[1].trim();
-      const directive = getSectionDirective(sectionName, opts.sectionDirectiveStyle);
+      const directive = getSectionDirective(header.name, opts.sectionDirectiveStyle);
       outputLines.push(directive.start);
+      if (header.hint && directive.type !== 'tab') outputLines.push(`{comment: ${header.hint}}`);
       activeSection = directive;
       i++;
       continue;
@@ -519,7 +608,15 @@ export function convertToChordPro(input: string, options: Partial<ConverterOptio
       // Look ahead to next non-empty line
       const nextLine = i + 1 < lines.length ? lines[i + 1] : null;
 
-      if (nextLine !== null && nextLine.trim() !== '' && !isChordLine(nextLine) && !/^\[.+\]$/.test(nextLine.trim())) {
+      const isLyrics =
+        nextLine !== null &&
+        nextLine.trim() !== '' &&
+        !isChordLine(nextLine) &&
+        !isTabLine(nextLine) &&
+        !parseSectionHeader(nextLine) &&
+        !/^\{.*\}$/.test(nextLine.trim());
+
+      if (isLyrics) {
         // We have chords over lyrics! Weave them together.
         const woven = weaveChordsIntoLyrics(line, nextLine, opts.ignoreNC);
         outputLines.push(woven);

@@ -46,6 +46,22 @@
   animation: fadeIn 0.15s ease-out forwards;
 }
 
+/* Meldungen unten rechts: von unten einblenden */
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-toast {
+  animation: toastIn 0.2s ease-out;
+}
+
 /* Custom scrollbars for music sheets */
 ::-webkit-scrollbar {
   width: 8px;

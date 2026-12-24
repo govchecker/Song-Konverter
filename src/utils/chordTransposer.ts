@@ -1,6 +1,7 @@
 /**
  * Musical note & chord transposer for ChordPro text
  */
+import { cleanChordToken, isValidChord, NC_REGEX } from './chordproConverter.ts';
 
 const NOTES_SHARP = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const NOTES_FLAT  = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
@@ -19,18 +20,33 @@ const NOTE_TO_INDEX: Record<string, number> = {
   'A#': 10, 'Bb': 10,
   'B': 11, 'Cb': 11,
   'H': 11, // German H = B
+  'Hb': 10,
 };
+
+// Be-Tonarten in Dur und Moll
+const FLAT_KEYS = /^(?:F|Bb|Hb|Eb|Ab|Db|Gb|Cb|Dm|Gm|Cm|Fm|Bbm|Hbm|Ebm)$/;
+
+/** Soll in ♭-Schreibweise ausgegeben werden? Die Tonart entscheidet, sonst vorhandene Be-Akkorde. */
+export function detectPrefersFlats(chordProText: string): boolean {
+  const key = chordProText.match(/^\{\s*(?:key|k)\s*:\s*([^}\s]+)/mi)?.[1];
+  if (key) return FLAT_KEYS.test(key);
+  return [...chordProText.matchAll(/\[([^\[\]\n]+)\]/g)].some(
+    ([, c]) => isValidChord(c) && /(?:^\(?|\/)[A-Ha-h]b/.test(c)
+  );
+}
 
 /**
  * Transposes a single note by semitones
  */
 export function transposeNote(note: string, semitones: number, preferFlats = false): string {
-  const upper = note.toUpperCase();
+  const upper = note.charAt(0).toUpperCase() + note.slice(1);
   const baseIndex = NOTE_TO_INDEX[upper];
   if (baseIndex === undefined) return note;
 
   const newIndex = (baseIndex + semitones + 1200) % 12;
-  return preferFlats ? NOTES_FLAT[newIndex] : NOTES_SHARP[newIndex];
+  const result = preferFlats ? NOTES_FLAT[newIndex] : NOTES_SHARP[newIndex];
+  // Klein geschriebene Grundtöne bleiben klein
+  return note.charAt(0) === upper.charAt(0) ? result : result.charAt(0).toLowerCase() + result.slice(1);
 }
 
 /**
@@ -40,7 +56,7 @@ export function transposeChord(chord: string, semitones: number, preferFlats = f
   if (chord === 'N.C.' || chord === 'NC') return chord;
 
   // Match root note and bass note
-  const chordRegex = /^([A-G][b#]?|[Hh][b#]?)(.*?)(\/([A-G][b#]?|[Hh][b#]?))?$/;
+  const chordRegex = /^([A-Ha-h][b#]?)(.*?)(\/([A-Ha-h][b#]?))?$/;
   const match = chord.match(chordRegex);
   if (!match) return chord;
 
@@ -59,20 +75,28 @@ export function transposeChord(chord: string, semitones: number, preferFlats = f
 }
 
 /**
- * Transposes all chords in a ChordPro text document
+ * Transposes all chords in a ChordPro text document. Tabulatur-Blöcke bleiben unverändert.
  */
 export function transposeChordPro(chordProText: string, semitones: number, preferFlats = false): string {
   if (semitones === 0) return chordProText;
 
-  // Replace chords in brackets [Chord]
-  let result = chordProText.replace(/\[([A-G][b#]?[^\]]*|[Hh][b#]?[^\]]*)\]/g, (match, chord) => {
-    return `[${transposeChord(chord, semitones, preferFlats)}]`;
-  });
+  let inTab = false;
+  return chordProText
+    .split('\n')
+    .map(line => {
+      if (/^\s*\{\s*(?:start_of_tab|sot)\b/i.test(line)) inTab = true;
+      else if (/^\s*\{\s*(?:end_of_tab|eot)\b/i.test(line)) inTab = false;
+      if (inTab) return line;
 
-  // Also transpose {key: ...} directive if present
-  result = result.replace(/^(\{key\s*:\s*)([A-G][b#]?[^}\s]*|[Hh][b#]?[^}\s]*)(\})/gmi, (match, prefix, keyNote, suffix) => {
-    return `${prefix}${transposeChord(keyNote, semitones, preferFlats)}${suffix}`;
-  });
+      const key = line.match(/^(\{\s*(?:key|k)\s*:\s*)([A-Ha-h][b#]?[^}\s]*)(\s*\}.*)$/i);
+      if (key) return `${key[1]}${transposeChord(key[2], semitones, preferFlats)}${key[3]}`;
 
-  return result;
+      // Nur gültige Akkorde in [...] ändern, keine Wörter wie [Bridge]
+      return line.replace(/\[([^\[\]]+)\]/g, (match, inner: string) => {
+        const core = cleanChordToken(inner);
+        if (NC_REGEX.test(core) || !isValidChord(core)) return match;
+        return `[${inner.replace(core, () => transposeChord(core, semitones, preferFlats))}]`;
+      });
+    })
+    .join('\n');
 }

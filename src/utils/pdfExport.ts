@@ -23,6 +23,7 @@ export function buildPdfHtml(chordProText: string, fontSize: number): string {
   parts.push(`<h1>${esc(song.title || 'Unbenannter Song')}</h1>`);
   if (song.subtitle) parts.push(`<p class="sub">${esc(song.subtitle)}</p>`);
   if (song.artist) parts.push(`<p class="artist">${esc(song.artist)}</p>`);
+  if (song.extra.length) parts.push(`<p class="extra">${esc(song.extra.join(' · '))}</p>`);
   const meta = [
     song.key && `Tonart: <b>${esc(song.key)}</b>`,
     song.capo && `Capo: <b>${esc(song.capo)}</b>`,
@@ -40,6 +41,7 @@ export function buildPdfHtml(chordProText: string, fontSize: number): string {
     } else if (line.type === 'comment') {
       parts.push(`<div class="comment">${esc(line.content || '')}</div>`);
     } else if (line.type === 'tab' && line.tabLines) {
+      if (line.sectionName) parts.push(`<div class="section">${esc(line.sectionName)}</div>`);
       parts.push(`<pre class="tab">${esc(line.tabLines.join('\n'))}</pre>`);
     } else if (line.type === 'lyrics' && line.tokens) {
       if (line.tokens.every(t => !t.text.trim())) {
@@ -67,6 +69,7 @@ export function buildPdfHtml(chordProText: string, fontSize: number): string {
   header p { margin: 2px 0 0; }
   .sub { font-size: 1.05em; }
   .artist { font-size: 1.15em; font-weight: 600; }
+  .extra { font-size: .8em; color: #333; }
   .meta { margin-top: 8px; font-size: .8em; color: #333; }
   .sep { margin: 0 .6em; color: #999; }
   .gap { height: 1em; }

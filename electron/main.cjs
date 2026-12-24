@@ -9,6 +9,7 @@ app.setName('Song Konverter');
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
+  return;
 }
 
 let mainWindow = null;
@@ -70,6 +71,9 @@ function createWindow() {
     return { action: 'deny' };
   });
 
+  // Eine neben das Ablagefeld gezogene Datei darf die App nicht ersetzen.
+  mainWindow.webContents.on('will-navigate', (event) => event.preventDefault());
+
   if (isDev) {
     mainWindow.loadURL('http://localhost:3000');
   } else {
@@ -118,11 +122,18 @@ ipcMain.handle('pdf:show', async (_event, { html, title }) => {
     icon: path.join(__dirname, '..', 'build', 'icon.png'),
     autoHideMenuBar: true,
     parent: mainWindow || undefined,
-    webPreferences: { contextIsolation: true, nodeIntegration: false, plugins: true },
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, plugins: true },
   });
   viewer.setMenu(null);
+  viewer.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   viewer.on('closed', cleanup);
-  await viewer.loadFile(pdfFile);
+  try {
+    await viewer.loadFile(pdfFile);
+  } catch (err) {
+    viewer.destroy();
+    cleanup();
+    throw err;
+  }
 });
 
 app.on('second-instance', () => {

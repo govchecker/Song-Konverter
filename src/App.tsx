@@ -28,7 +28,7 @@ import {
   parseMetadata,
   SongMetadata
 } from './utils/chordproConverter';
-import { transposeChordPro } from './utils/chordTransposer';
+import { detectPrefersFlats, transposeChordPro } from './utils/chordTransposer';
 import { SAMPLE_SONGS } from './utils/sampleSongs';
 import { wrapSection, getDirective, setDirective } from './utils/chordproDirectives';
 import { ChordProToolbar } from './components/ChordProToolbar';
@@ -36,6 +36,9 @@ import { MobileSheetsPreview } from './components/MobileSheetsPreview';
 import { showSongAsPdf } from './utils/pdfExport';
 import { MobileSheetsGuideModal } from './components/MobileSheetsGuideModal';
 import { ConversionSettingsModal } from './components/ConversionSettingsModal';
+
+const isEditable = (target: EventTarget | null) =>
+  target instanceof HTMLElement && !!target.closest('input, textarea, [contenteditable="true"]');
 
 export default function App() {
   // Input and Output states
@@ -81,6 +84,11 @@ export default function App() {
   const showEditStartPanel = appMode === 'edit' && !outputText && !editStartEmpty;
   const showStartPanel = appMode === 'convert' && !inputText && !startEmpty;
 
+  // ♭ oder ♯ beim Transponieren; null = beim nächsten Schritt aus dem Song ableiten
+  const [flatsChoice, setFlatsChoice] = useState<boolean | null>(null);
+  const settingsSnapshotRef = useRef<string>('');
+  const toastTimerRef = useRef<number | undefined>(undefined);
+
   // File input ref for uploading .txt files
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const rightTextareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -116,33 +124,57 @@ export default function App() {
   // Show toast notification
   const showToast = (msg: string) => {
     setToastMessage(msg);
-    setTimeout(() => {
-      setToastMessage(prev => (prev === msg ? null : prev));
-    }, 2800);
+    window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToastMessage(null), 2800);
   };
 
-  // Conversion trigger
-  const handleConvert = (customSource?: string, customOpts?: ConverterOptions) => {
+  // Ein neuer Song: nichts vom vorigen übernehmen
+  const resetSongState = () => {
+    setOpenedName('');
+    setFlatsChoice(null);
+  };
+
+  // Alle Metadaten-Felder gemeinsam setzen; fehlende Werte werden geleert
+  const applyMetadata = (meta: SongMetadata) => {
+    setTitle(meta.title ?? '');
+    setArtist(meta.artist ?? '');
+    setKey(meta.key ?? '');
+    setCapo(meta.capo ?? '');
+    setTempo(meta.tempo ?? '');
+  };
+
+  // Conversion trigger. `meta` übergibt frische Werte, bevor der State aktualisiert ist.
+  const handleConvert = (customSource?: string, customOpts?: ConverterOptions, meta?: SongMetadata) => {
+    // Im Bearbeiten-Modus darf nichts den geöffneten Text ersetzen
+    if (appMode !== 'convert') return;
     const source = customSource !== undefined ? customSource : inputText;
-    if (!source.trim()) {
-      setOutputText('');
-      return;
-    }
+    if (!source.trim()) return;
 
     const activeOpts = customOpts || options;
+    const fields = meta ?? { title, artist, key, capo, tempo };
     // Include metadata in conversion options if provided
     const conversionOpts: Partial<ConverterOptions> = {
       ...activeOpts,
-      customTitle: title || undefined,
-      customArtist: artist || undefined,
-      customKey: key || undefined,
-      customCapo: capo || undefined,
-      customTempo: tempo || undefined,
+      customTitle: fields.title || undefined,
+      customArtist: fields.artist || undefined,
+      customKey: fields.key || undefined,
+      customCapo: fields.capo || undefined,
+      customTempo: fields.tempo || undefined,
     };
 
     const converted = convertToChordPro(source, conversionOpts);
     setOutputText(converted);
+    setOpenedName('');
     showToast('Erfolgreich in ChordPro konvertiert!');
+  };
+
+  // Neuen Eingabetext übernehmen (Datei, Ablegen, Einfügen)
+  const loadSource = (content: string) => {
+    resetSongState();
+    setInputText(content);
+    const meta = options.detectMetadata ? parseMetadata(content, options.titleArtistOrder).metadata : {};
+    applyMetadata(meta);
+    if (autoConvert) handleConvert(content, options, meta);
   };
 
   // Keyboard shortcut: Ctrl+Enter / Cmd+Enter converts
@@ -155,36 +187,33 @@ export default function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [inputText, title, artist, key, capo, tempo, options]);
+  }, [appMode, inputText, title, artist, key, capo, tempo, options]);
 
   // Strg+V im Startbereich: Text aus der Zwischenablage direkt übernehmen
   useEffect(() => {
     if (!showStartPanel) return;
     const handlePaste = (e: ClipboardEvent) => {
+      // Einfügen in ein Metadaten-Feld gehört dem Feld
+      if (isEditable(e.target)) return;
       const text = e.clipboardData?.getData('text');
       if (!text) return;
       e.preventDefault();
-      setInputText(text);
-      const { metadata } = parseMetadata(text, options.titleArtistOrder);
-      if (metadata.title) setTitle(metadata.title);
-      if (metadata.artist) setArtist(metadata.artist);
-      if (metadata.key) setKey(metadata.key);
-      if (metadata.capo) setCapo(metadata.capo);
-      if (metadata.tempo) setTempo(metadata.tempo);
-      if (autoConvert) handleConvert(text);
+      loadSource(text);
       showToast('Text aus der Zwischenablage eingefügt!');
     };
     document.addEventListener('paste', handlePaste);
     return () => document.removeEventListener('paste', handlePaste);
-  }, [showStartPanel, options, autoConvert, title, artist, key, capo, tempo]);
+  }, [showStartPanel, options, autoConvert]);
 
   // Strg+V im Startbereich des Bearbeiten-Modus
   useEffect(() => {
     if (!showEditStartPanel) return;
     const handlePaste = (e: ClipboardEvent) => {
+      if (isEditable(e.target)) return;
       const text = e.clipboardData?.getData('text');
       if (!text) return;
       e.preventDefault();
+      resetSongState();
       setOutputText(text);
       showToast('Text aus der Zwischenablage eingefügt!');
     };
@@ -201,18 +230,7 @@ export default function App() {
     reader.onload = (event) => {
       const content = event.target?.result as string;
       if (typeof content === 'string') {
-        setInputText(content);
-        // Also extract metadata
-        const { metadata } = parseMetadata(content, options.titleArtistOrder);
-        if (metadata.title) setTitle(metadata.title);
-        if (metadata.artist) setArtist(metadata.artist);
-        if (metadata.key) setKey(metadata.key);
-        if (metadata.capo) setCapo(metadata.capo);
-        if (metadata.tempo) setTempo(metadata.tempo);
-
-        if (autoConvert) {
-          handleConvert(content);
-        }
+        loadSource(content);
         showToast(`Datei "${file.name}" erfolgreich geladen!`);
       }
     };
@@ -232,11 +250,7 @@ export default function App() {
       reader.onload = (event) => {
         const content = event.target?.result as string;
         if (typeof content === 'string') {
-          setInputText(content);
-          const { metadata } = parseMetadata(content, options.titleArtistOrder);
-          if (metadata.title) setTitle(metadata.title);
-          if (metadata.artist) setArtist(metadata.artist);
-          if (autoConvert) handleConvert(content);
+          loadSource(content);
           showToast(`Datei "${file.name}" per Drag & Drop eingefügt!`);
         }
       };
@@ -252,17 +266,7 @@ export default function App() {
         showToast('Die Zwischenablage ist leer.');
         return;
       }
-      setInputText(text);
-      const { metadata } = parseMetadata(text, options.titleArtistOrder);
-      if (metadata.title) setTitle(metadata.title);
-      if (metadata.artist) setArtist(metadata.artist);
-      if (metadata.key) setKey(metadata.key);
-      if (metadata.capo) setCapo(metadata.capo);
-      if (metadata.tempo) setTempo(metadata.tempo);
-
-      if (autoConvert) {
-        handleConvert(text);
-      }
+      loadSource(text);
       showToast('Text aus der Zwischenablage eingefügt!');
     } catch (err) {
       showToast('Zugriff auf Zwischenablage verweigert. Bitte Strg+V nutzen.');
@@ -335,10 +339,14 @@ export default function App() {
     showToast(`Gespeichert als "${fullName}"!`);
   };
 
+  const preferFlats = flatsChoice ?? detectPrefersFlats(outputText);
+
   // Transpose output chords
   const handleTranspose = (semitones: number) => {
     if (!outputText) return;
-    const transposed = transposeChordPro(outputText, semitones);
+    // Die verwendete Schreibweise merken, ein Schritt kann alle Vorzeichen entfernen
+    setFlatsChoice(preferFlats);
+    const transposed = transposeChordPro(outputText, semitones, preferFlats);
     setOutputText(transposed);
     showToast(`Um ${semitones > 0 ? `+${semitones}` : semitones} Halbton transponiert!`);
   };
@@ -361,7 +369,7 @@ export default function App() {
   const handleInsertDirective = (textToInsert: string) => {
     const textarea = rightTextareaRef.current;
     if (!textarea) {
-      setOutputText(prev => prev + '\n' + textToInsert);
+      setOutputText(prev => (prev ? prev + '\n' + textToInsert : textToInsert));
       return;
     }
 
@@ -397,11 +405,12 @@ export default function App() {
     reader.onload = (event) => {
       const content = event.target?.result;
       if (typeof content !== 'string') return;
+      resetSongState();
       setOutputText(content);
       const dot = file.name.lastIndexOf('.');
       const ext = dot > 0 ? file.name.slice(dot + 1).toLowerCase() : '';
       setOpenedName(dot > 0 ? file.name.slice(0, dot) : file.name);
-      if (['chordpro', 'cho', 'pro', 'txt'].includes(ext)) setDownloadExt(ext);
+      if (['chordpro', 'cho', 'chopro', 'crd', 'pro', 'txt'].includes(ext)) setDownloadExt(ext);
       showToast(`Datei "${file.name}" geöffnet!`);
     };
     reader.readAsText(file);
@@ -427,14 +436,22 @@ export default function App() {
     const song = SAMPLE_SONGS.find(s => s.id === sampleId);
     if (!song) return;
 
+    resetSongState();
     setInputText(song.content);
-    setTitle(song.title);
-    setArtist(song.artist);
+    const meta = {
+      ...parseMetadata(song.content, options.titleArtistOrder).metadata,
+      title: song.title,
+      artist: song.artist,
+    };
+    applyMetadata(meta);
 
     const converted = convertToChordPro(song.content, {
       ...options,
-      customTitle: song.title,
-      customArtist: song.artist,
+      customTitle: meta.title,
+      customArtist: meta.artist,
+      customKey: meta.key,
+      customCapo: meta.capo,
+      customTempo: meta.tempo,
     });
     setOutputText(converted);
     showToast(`Beispiel "${song.artist} - ${song.title}" geladen!`);
@@ -572,7 +589,10 @@ export default function App() {
           {/* Settings Trigger */}
           <button
             type="button"
-            onClick={() => setIsSettingsOpen(true)}
+            onClick={() => {
+              settingsSnapshotRef.current = JSON.stringify(options);
+              setIsSettingsOpen(true);
+            }}
             className="p-1.5 rounded-md bg-navy-700 hover:bg-navy-650 text-navy-200 border border-navy-600 transition cursor-pointer"
             title="Konvertierungs-Optionen anpassen"
           >
@@ -679,6 +699,20 @@ export default function App() {
             />
           </div>
 
+          {/* Tempo */}
+          <div className="flex items-center bg-navy-850 rounded-md border border-navy-650 px-2.5 py-1 transition focus-within:border-blue-400 focus-within:ring-3 focus-within:ring-accent/15">
+            <span className="text-navy-300 text-[11px] mr-1.5">Tempo</span>
+            <input
+              type="text"
+              inputMode="numeric"
+              value={tempo}
+              onChange={(e) => setTempo(e.target.value)}
+              placeholder="z. B. 92"
+              className="bg-transparent text-cat-part text-xs focus:outline-none w-16 font-mono placeholder-navy-500"
+            />
+            <span className="text-navy-300 text-[11px] ml-1">BPM</span>
+          </div>
+
           {/* N.C. and Live-preview toggles */}
           <div className="ml-auto flex items-center gap-4">
             <label
@@ -716,7 +750,7 @@ export default function App() {
 
       {/* Edit mode: ChordPro editor + optional preview */}
       {appMode === 'edit' && (
-        <main className={`flex-1 min-h-0 grid grid-cols-1 grid-rows-[minmax(0,1fr)] gap-4 p-4 md:p-6 ${showEditPreview ? 'lg:grid-cols-2' : ''}`}>
+        <main className={`flex-1 min-h-0 grid grid-cols-1 gap-4 p-4 md:p-6 ${showEditPreview ? 'grid-rows-[repeat(2,minmax(420px,1fr))] overflow-y-auto lg:overflow-hidden lg:grid-rows-[minmax(0,1fr)] lg:grid-cols-2' : 'grid-rows-[minmax(0,1fr)]'}`}>
           <section className="flex flex-col min-h-0 rounded-xl bg-navy-800 border border-navy-650 overflow-hidden shadow-[0_6px_24px_rgba(5,12,30,0.30)]">
             <ChordProToolbar
               mode="edit"
@@ -728,6 +762,8 @@ export default function App() {
               showPreview={showEditPreview}
               onTogglePreview={() => setShowEditPreview(prev => !prev)}
               onTranspose={handleTranspose}
+              preferFlats={preferFlats}
+              onPreferFlatsChange={setFlatsChoice}
               onCopy={handleCopyOutput}
               isCopied={isCopied}
               onDownload={handleDownload}
@@ -766,7 +802,10 @@ export default function App() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => setEditStartEmpty(true)}
+                        onClick={() => {
+                          resetSongState();
+                          setEditStartEmpty(true);
+                        }}
                         className="px-3 py-1.5 rounded-md bg-navy-700 hover:bg-navy-650 text-navy-200 text-xs font-semibold border border-navy-600 transition cursor-pointer"
                       >
                         Leer beginnen
@@ -890,6 +929,8 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   setInputText('');
+                  applyMetadata({});
+                  resetSongState();
                   setStartEmpty(false);
                   showToast('Eingabe geleert.');
                 }}
@@ -975,9 +1016,18 @@ export default function App() {
                 onChange={(e) => {
                   const val = e.target.value;
                   setInputText(val);
+                  if (!val && inputText) applyMetadata({});
                   if (autoConvert) {
                     handleConvert(val);
                   }
+                }}
+                onPaste={(e) => {
+                  // Einfügen in ein leeres oder ganz markiertes Feld ist ein neuer Song
+                  const { selectionStart, selectionEnd, value } = e.currentTarget;
+                  const text = e.clipboardData.getData('text');
+                  if (!text || selectionStart !== 0 || selectionEnd !== value.length) return;
+                  e.preventDefault();
+                  loadSource(text);
                 }}
                 autoFocus={startEmpty}
                 placeholder={`Füge hier den Songtext mit Akkorden aus Ultimate Guitar ein...\n\nBeispiel:\n[Verse]\nEm      Em7    Cmaj7      A7\nSometimes, I feel the fear of uncertainty`}
@@ -990,7 +1040,7 @@ export default function App() {
           {/* Left Footer: Stats & Convert Action Button */}
           <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-navy-750 border-t border-navy-650 text-xs">
             <span className="text-navy-300 text-[11px] font-mono">
-              {inputText.split('\n').length} Zeilen • {inputText.length} Zeichen
+              {inputText ? inputText.split('\n').length : 0} Zeilen • {inputText.length} Zeichen
             </span>
 
             {/* Big Convert Button */}
@@ -1015,6 +1065,8 @@ export default function App() {
             onInsertDirective={handleInsertDirective}
             onInsertSection={handleInsertSection}
             onTranspose={handleTranspose}
+              preferFlats={preferFlats}
+              onPreferFlatsChange={setFlatsChoice}
             onCopy={handleCopyOutput}
             isCopied={isCopied}
             onDownload={handleDownload}
@@ -1077,7 +1129,7 @@ export default function App() {
 
       {/* Toast Notification Banner */}
       {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2 px-4 py-2.5 rounded-md bg-navy-800 text-navy-100 border border-navy-650 shadow-2xl shadow-navy-950/60 animate-bounce-short">
+        <div key={toastMessage} className="fixed bottom-6 right-6 z-50 flex items-center gap-2 px-4 py-2.5 rounded-md bg-navy-800 text-navy-100 border border-navy-650 shadow-2xl shadow-navy-950/60 animate-toast">
           <Check className="w-4 h-4 text-emerald-500 shrink-0" />
           <span className="text-xs font-medium">{toastMessage}</span>
         </div>
@@ -1093,8 +1145,8 @@ export default function App() {
         isOpen={isSettingsOpen}
         onClose={() => {
           setIsSettingsOpen(false);
-          // Re-convert with new settings
-          handleConvert();
+          // Nur neu konvertieren, wenn sich eine Option geändert hat
+          if (JSON.stringify(options) !== settingsSnapshotRef.current) handleConvert();
         }}
         options={options}
         onChangeOptions={setOptions}

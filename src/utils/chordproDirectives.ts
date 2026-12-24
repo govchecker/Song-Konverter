@@ -24,6 +24,8 @@ export function wrapSection(
 ): TextEdit | null {
   if (selStart === selEnd) return null;
 
+  // Die Positionen stammen aus dem Textfeld, das Zeilenenden immer als \n führt
+  text = text.replace(/\r\n?/g, '\n');
   const lines = text.split('\n');
   const lineAt = (pos: number) => text.slice(0, pos).split('\n').length - 1;
   const isBlank = (i: number) => !lines[i].trim();
@@ -66,12 +68,23 @@ export function wrapSection(
   } else if (ownStart && ownEnd) {
     enclosed = true;
   } else {
-    // Markierung liegt komplett zwischen einem Start- und End-Tag (Leerzeilen dazwischen erlaubt).
+    // Markierung liegt innerhalb eines Abschnitts: dessen Tags suchen
     let p = a - 1;
-    while (p >= 0 && isBlank(p)) p--;
+    while (p >= 0 && !START_TAG.test(lines[p]) && !END_TAG.test(lines[p])) p--;
     let n = b + 1;
-    while (n < lines.length && isBlank(n)) n++;
+    while (n < lines.length && !START_TAG.test(lines[n]) && !END_TAG.test(lines[n])) n++;
     if (p >= 0 && n < lines.length && START_TAG.test(lines[p]) && END_TAG.test(lines[n])) {
+      const before = lines.slice(p + 1, a);
+      const after = lines.slice(b + 1, n);
+      const hasText = (part: string[]) => part.some((l) => l.trim());
+      if (hasText(before) || hasText(after)) {
+        // Alten Abschnitt teilen statt Blöcke zu verschachteln
+        const head = [...lines.slice(0, p), ...(hasText(before) ? [lines[p], ...before, lines[n]] : [])];
+        const tail = [...(hasText(after) ? [lines[p], ...after, lines[n]] : []), ...lines.slice(n + 1)];
+        const inner = [`{start_of_${kind}${label ? `: ${label}` : ''}}`, ...lines.slice(a, b + 1), `{end_of_${kind}}`].join('\n');
+        const start = head.length ? head.join('\n').length + 1 : 0;
+        return { text: [...head, inner, ...tail].join('\n'), selStart: start, selEnd: start + inner.length };
+      }
       lo = p;
       hi = n;
       enclosed = true;
@@ -100,7 +113,7 @@ export type DirectiveName = 'title' | 'subtitle' | 'artist';
 const ALIASES: Record<DirectiveName, string[]> = {
   title: ['title', 't'],
   subtitle: ['subtitle', 'st'],
-  artist: ['artist'],
+  artist: ['artist', 'a'],
 };
 
 const directiveRegex = (name: DirectiveName) =>

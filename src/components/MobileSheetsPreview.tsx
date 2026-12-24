@@ -18,6 +18,7 @@ export const MobileSheetsPreview: React.FC<MobileSheetsPreviewProps> = ({
     capo: songCapo,
     tempo: songTempo,
     time: songTime,
+    extra: songExtra,
     lines: parsedLines,
   } = parseChordPro(chordProText);
 
@@ -36,6 +37,10 @@ export const MobileSheetsPreview: React.FC<MobileSheetsPreviewProps> = ({
         )}
         {songArtist && (
           <p className="text-navy-300 font-medium text-lg mt-0.5">Interpret: {songArtist}</p>
+        )}
+
+        {songExtra.length > 0 && (
+          <p className="text-navy-300 text-xs mt-1">{songExtra.join(' · ')}</p>
         )}
 
         {/* Metadata Badges */}
@@ -110,7 +115,7 @@ export const MobileSheetsPreview: React.FC<MobileSheetsPreviewProps> = ({
               >
                 <div className="flex items-center gap-1.5 text-[10px] font-bold text-chord uppercase tracking-widest mb-1.5 select-none">
                   <span className="w-1.5 h-1.5 rounded-full bg-chord" />
-                  <span>Tabulatur (Monospace)</span>
+                  <span>{line.sectionName || 'Tabulatur (Monospace)'}</span>
                 </div>
                 <pre className="font-song-mono text-xs md:text-sm leading-snug tracking-wider text-code whitespace-pre font-normal select-text">
                   {line.tabLines.join('\n')}
